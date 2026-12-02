@@ -578,6 +578,7 @@ fn capture_loop(
 #[modular_agent(
     title = "Mic Transcribe",
     category = CATEGORY,
+    shared,
     outputs = [PORT_TEXT, PORT_PARTIAL, PORT_STATUS],
     boolean_config(name = CONFIG_ENABLED, default = true, description = "Enable/disable mic capture"),
     string_config(name = CONFIG_DEVICE, description = "Audio input device ID (empty = default mic, \"loopback\" = default output on Windows)"),
