@@ -59,7 +59,11 @@ impl Engine {
 /// terminates the process on a missing model file instead of returning an error.
 pub(crate) enum EngineSpec {
     #[cfg(feature = "transcribe")]
-    Whisper { model_path: String },
+    Whisper {
+        model_path: String,
+        ma: modular_agent_core::ModularAgent,
+        runtime: tokio::runtime::Handle,
+    },
     #[cfg(feature = "sherpa")]
     Sherpa {
         files: crate::engine_sherpa::SherpaModelFiles,
@@ -70,9 +74,16 @@ impl EngineSpec {
     pub(crate) fn load(self, n_threads: i32) -> Result<Box<dyn Transcriber>> {
         match self {
             #[cfg(feature = "transcribe")]
-            EngineSpec::Whisper { model_path } => Ok(Box::new(
-                crate::engine_whisper::WhisperTranscriber::new(&model_path, n_threads)?,
-            )),
+            EngineSpec::Whisper {
+                model_path,
+                ma,
+                runtime,
+            } => Ok(Box::new(crate::engine_whisper::WhisperTranscriber::new(
+                &ma,
+                &runtime,
+                &model_path,
+                n_threads,
+            )?)),
             #[cfg(feature = "sherpa")]
             EngineSpec::Sherpa { files } => Ok(Box::new(
                 crate::engine_sherpa::SherpaTranscriber::new(&files, n_threads)?,

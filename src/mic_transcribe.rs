@@ -622,7 +622,11 @@ impl MicTranscribeModule {
                         model_path
                     )));
                 }
-                Ok(EngineSpec::Whisper { model_path })
+                Ok(EngineSpec::Whisper {
+                    model_path,
+                    ma: self.ma().clone(),
+                    runtime: self.runtime()?.handle().clone(),
+                })
             }
             #[cfg(feature = "sherpa")]
             Engine::Sherpa => {
