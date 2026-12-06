@@ -1,55 +1,62 @@
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
-use modular_agent_core::{Error, Result};
+use modular_agent_core::{Error, ModularAgent, Resource, ResourceOptions, Result};
+use tokio::runtime::Handle;
 use whisper_rs::{
     FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState,
 };
 
 use crate::transcriber::Transcriber;
 
-// WhisperContext cache (shared across instances, keyed by model path)
-static WHISPER_CONTEXT_MAP: OnceLock<Mutex<BTreeMap<String, Arc<WhisperContext>>>> =
-    OnceLock::new();
+/// How long a loaded model outlives its last user. Loading takes seconds, so
+/// a patch stopped and started again should find the model still there.
+const MODEL_IDLE: Duration = Duration::from_secs(300);
 
-fn get_whisper_context_map() -> &'static Mutex<BTreeMap<String, Arc<WhisperContext>>> {
-    WHISPER_CONTEXT_MAP.get_or_init(|| Mutex::new(BTreeMap::new()))
-}
-
-fn get_or_load_whisper_context(model_path: &str) -> Result<Arc<WhisperContext>> {
-    let mut map = get_whisper_context_map().lock().unwrap();
-    if let Some(ctx) = map.get(model_path) {
-        return Ok(ctx.clone());
-    }
+fn load_whisper_context(model_path: &str) -> Result<WhisperContext> {
     let params = WhisperContextParameters::default();
     log::info!(
         "Loading Whisper model '{}' (GPU: {})",
         model_path,
         cfg!(feature = "_gpu")
     );
-    let ctx = WhisperContext::new_with_params(model_path, params).map_err(|e| {
+    WhisperContext::new_with_params(model_path, params).map_err(|e| {
         Error::IoError(format!(
             "Failed to load Whisper model '{}': {}",
             model_path, e
         ))
-    })?;
-    let ctx = Arc::new(ctx);
-    map.insert(model_path.to_string(), ctx.clone());
-    Ok(ctx)
+    })
 }
 
 pub(crate) struct WhisperTranscriber {
     state: WhisperState,
     n_threads: i32,
+    // Held so that the model counts as in use for as long as the state lives.
+    _context: Resource<WhisperContext>,
 }
 
 impl WhisperTranscriber {
-    pub(crate) fn new(model_path: &str, n_threads: i32) -> Result<Self> {
-        let ctx = get_or_load_whisper_context(model_path)?;
-        let state = ctx
+    /// Takes the model at `model_path`, shared by the modules that use it and
+    /// loaded on first use. Called from the inference thread, which is not a
+    /// runtime thread, so loading inside `block_on` holds up no task.
+    pub(crate) fn new(
+        ma: &ModularAgent,
+        runtime: &Handle,
+        model_path: &str,
+        n_threads: i32,
+    ) -> Result<Self> {
+        let context = runtime.block_on(ma.resource_with(
+            model_path.to_string(),
+            ResourceOptions::new().idle(MODEL_IDLE),
+            || async { load_whisper_context(model_path) },
+        ))?;
+        let state = context
             .create_state()
             .map_err(|e| Error::IoError(format!("Failed to create whisper state: {}", e)))?;
-        Ok(Self { state, n_threads })
+        Ok(Self {
+            state,
+            n_threads,
+            _context: context,
+        })
     }
 }
 

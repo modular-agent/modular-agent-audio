@@ -18,13 +18,14 @@ rtrb = { version = "0.3", optional = true }
 
 # Transcription engines (optional)
 whisper-rs = { version = "0.16", optional = true }
+tokio = { version = "1", features = ["rt"], optional = true }
 sherpa-onnx = { version = "2", optional = true }
 rubato = { version = "5", optional = true }
 
 [features]
 default = []
 capture = ["cpal", "rtrb"]
-transcribe = ["capture", "whisper-rs", "rubato"]
+transcribe = ["capture", "whisper-rs", "rubato", "tokio"]
 sherpa = ["capture", "sherpa-onnx", "rubato"]
 _gpu = []
 transcribe-cuda = ["transcribe", "whisper-rs/cuda", "_gpu"]
